@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kafka Live Stream Monitor — Bakı Nəqliyyat Mərkəzi</title>
+  <style>
+    :root {
+      --bg: #0F172A;
+      --card: #1E293B;
+      --card-border: #334155;
+      --cyan: #06B6D4;
+      --orange: #F97316;
+      --emerald: #10B981;
+      --red: #EF4444;
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #162447 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px 28px;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--card-border);
+      padding-bottom: 14px;
+      margin-bottom: 18px;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .pulse-dot {
+      width: 14px; height: 14px; border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 12px var(--emerald);
+    }
+    .pulse-dot.danger { background: var(--red); box-shadow: 0 0 14px var(--red); }
+    .pulse-dot.warn { background: var(--orange); box-shadow: 0 0 14px var(--orange); }
+    h1 { font-size: 22px; font-weight: 700; letter-spacing: 0.3px; }
+    .subtitle { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .badge-group { display: flex; gap: 10px; align-items: center; }
+    .pill {
+      background: rgba(6, 182, 212, 0.14);
+      border: 1px solid var(--cyan);
+      color: var(--cyan);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .act-controls {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .act-btn {
+      background: var(--card);
+      border: 1.5px solid var(--card-border);
+      color: var(--text);
+      padding: 12px 14px;
+      border-radius: 12px;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.2s ease;
+    }
+    .act-btn:hover { border-color: var(--cyan); transform: translateY(-1px); }
+    .act-btn.active {
+      border-color: var(--cyan);
+      background: linear-gradient(135deg, rgba(6,182,212,0.18), rgba(15,23,42,0.9));
+      box-shadow: 0 0 18px rgba(6,182,212,0.2);
+    }
+    .act-btn.active.crisis { border-color: var(--red); background: rgba(239,68,68,0.16); }
+    .act-btn.active.failover { border-color: var(--orange); background: rgba(249,115,22,0.16); }
+    .act-btn .act-tag { font-size: 11px; text-transform: uppercase; color: var(--cyan); font-weight: 700; }
+    .act-btn.crisis .act-tag { color: var(--red); }
+    .act-btn.failover .act-tag { color: var(--orange); }
+    .act-btn .act-title { font-size: 14px; font-weight: 700; margin-top: 3px; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .kpi-label { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+    .kpi-value { font-size: 28px; font-weight: 800; margin: 6px 0 4px; color: var(--cyan); }
+    .kpi-value.danger { color: var(--red); }
+    .kpi-value.warn { color: var(--orange); }
+    .kpi-value.ok { color: var(--emerald); }
+    .kpi-sub { font-size: 12px; color: var(--muted); }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .panel-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .brokers-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .broker-card {
+      background: #0F172A;
+      border: 1.5px solid var(--emerald);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .broker-card.down { border-color: var(--red); background: rgba(239, 68, 68, 0.1); }
+    .broker-head { display: flex; justify-content: space-between; font-weight: 700; font-size: 13.5px; }
+    .status-tag {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      background: rgba(16,185,129,0.2); color: var(--emerald);
+    }
+    .status-tag.down { background: rgba(239,68,68,0.25); color: var(--red); }
+    .broker-meta { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+
+    .part-bar-wrap { margin-bottom: 11px; }
+    .part-bar-head { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px; }
+    .bar-track { height: 12px; background: #0F172A; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.4s ease; }
+
+    canvas { width: 100%; height: 165px; background: #0F172A; border-radius: 10px; display: block; }
+
+    .log-box {
+      background: #090D16;
+      border: 1px solid #1E293B;
+      border-radius: 10px;
+      padding: 12px;
+      font-family: 'Cascadia Code', 'Consolas', monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      height: 225px;
+      overflow-y: auto;
+      color: #CBD5E1;
+    }
+    .log-ok { color: #34D399; }
+    .log-warn { color: #FB923C; }
+    .log-err { color: #F87171; }
+    .log-info { color: #38BDF8; }
+
+    .story-banner {
+      background: rgba(6, 182, 212, 0.09);
+      border-left: 4px solid var(--cyan);
+      padding: 12px 16px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      margin-bottom: 16px;
+    }
+    .story-banner.crisis { background: rgba(239, 68, 68, 0.1); border-left-color: var(--red); }
+    .story-banner.failover { background: rgba(249, 115, 22, 0.1); border-left-color: var(--orange); }
+
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      border-top: 1px solid var(--card-border);
+      padding-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <div id="statusDot" class="pulse-dot"></div>
+      <div>
+        <h1>Kafka Live Stream Monitor — Bakı Nəqliyyat Mərkəzi</h1>
+        <div class="subtitle">Topic: <code>baki-neqliyyat-gps</code> • Consumer Group: <code>bna-realtime-analytics-cg</code> • Replication Factor: 3</div>
+      </div>
+    </div>
+    <div class="badge-group">
+      <span class="pill" id="clockPill">Saat: 08:30:14 (Səhər Pik Saatı)</span>
+      <span class="pill">ADNSU • Qrup 685.23 • Yusif Məmişov</span>
+    </div>
+  </div>
+
+  <div class="act-controls">
+    <button class="act-btn crisis" id="btn1" onclick="setAct(1)">
+      <div class="act-tag">Pərdə 1 • Problem</div>
+      <div class="act-title">08:30 Böhranı (Ənənəvi DB)</div>
+    </button>
+    <button class="act-btn" id="btn2" onclick="setAct(2)">
+      <div class="act-tag">Pərdə 2 • Memarlıq Həlli</div>
+      <div class="act-title">3 Partisiyalı Kafka Klasteri</div>
+    </button>
+    <button class="act-btn failover" id="btn3" onclick="setAct(3)">
+      <div class="act-tag">Pərdə 3 • Kritik Sınaq</div>
+      <div class="act-title">Broker-2 Çökməsi & Rebalance</div>
+    </button>
+    <button class="act-btn" id="btn4" onclick="setAct(4)">
+      <div class="act-tag">Pərdə 4 • Yekun Nəticə</div>
+      <div class="act-title">Stabil Real-Time Xilas</div>
+    </button>
+  </div>
+
+  <div id="storyBanner" class="story-banner"></div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Gələn Axın (Throughput)</div>
+      <div class="kpi-value" id="kpiThroughput">25,400 msg/s</div>
+      <div class="kpi-sub" id="kpiSensors">5,120 aktiv GPS & kamera sensoru</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Sistem Gecikməsi (Latency)</div>
+      <div class="kpi-value" id="kpiLatency">12 ms</div>
+      <div class="kpi-sub" id="kpiLatencySub">Real-time emal hədəfi: &lt; 20 ms</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Mesaj İtkisi (Data Loss)</div>
+      <div class="kpi-value ok" id="kpiLoss">0 mesaj</div>
+      <div class="kpi-sub" id="kpiLossSub">min.insync.replicas = 2 aktiv</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Consumer Lag</div>
+      <div class="kpi-value ok" id="kpiLag">0</div>
+      <div class="kpi-sub" id="kpiLagSub">3 paralel Consumer işləyir</div>
+    </div>
+  </div>
+
+  <div class="main-grid">
+    <div class="panel">
+      <div class="panel-title">
+        <span>Kafka Klaster Topologiyası & Partisiyalar</span>
+        <span style="font-size:12px; color:var(--muted)" id="clusterMode">3 Broker • 3 Partisiya (P0, P1, P2)</span>
+      </div>
+      <div class="brokers-row">
+        <div class="broker-card" id="broker0">
+          <div class="broker-head"><span>Broker-0</span><span class="status-tag" id="b0Status">ONLINE</span></div>
+          <div class="broker-meta" id="b0Meta">Lider: P0<br/>ISR: P0, P1, P2<br/>CPU: 38%</div>
+        </div>
+        <div class="broker-card" id="broker1">
+          <div class="broker-head"><span>Broker-1</span><span class="status-tag" id="b1Status">ONLINE</span></div>
+          <div class="broker-meta" id="b1Meta">Lider: P1<br/>ISR: P0, P1, P2<br/>CPU: 36%</div>
+        </div>
+        <div class="broker-card" id="broker2">
+          <div class="broker-head"><span>Broker-2</span><span class="status-tag" id="b2Status">ONLINE</span></div>
+          <div class="broker-meta" id="b2Meta">Lider: P2<br/>ISR: P0, P1, P2<br/>CPU: 39%</div>
+        </div>
+      </div>
+
+      <div class="part-bar-wrap">
+        <div class="part-bar-head"><span>Partisiya P0 (Heydər Əliyev pr., Koroğlu)</span><span id="p0Text">8,562 msg/s</span></div>
+        <div class="bar-track"><div class="bar-fill" id="p0Bar" style="width:85%; background:var(--cyan);"></div></div>
+      </div>
+      <div class="part-bar-wrap">
+        <div class="part-bar-head"><span>Partisiya P1 (Neftçilər pr., Babək pr.)</span><span id="p1Text">8,404 msg/s</span></div>
+        <div class="bar-track"><div class="bar-fill" id="p1Bar" style="width:84%; background:var(--emerald);"></div></div>
+      </div>
+      <div class="part-bar-wrap">
+        <div class="part-bar-head"><span>Partisiya P2 (Tbilisi pr., 20 Yanvar)</span><span id="p2Text">8,434 msg/s</span></div>
+        <div class="bar-track"><div class="bar-fill" id="p2Bar" style="width:84%; background:var(--orange);"></div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">
+        <span>Real-Time Throughput Qrafiki (msg/s)</span>
+        <span style="font-size:12px; color:var(--cyan)" id="chartTag">Canlı Telemetriya</span>
+      </div>
+      <canvas id="tpChart" width="560" height="165"></canvas>
+      <div class="panel-title" style="margin-top:14px; margin-bottom:8px;">
+        <span>Canlı Hadisə Jurnalı (Event Stream Log)</span>
+      </div>
+      <div class="log-box" id="logBox"></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>Azərbaycan Dövlət Neft və Sənaye Universiteti (ADNSU) • Fənn: Böyük Verilənlərin Emalı Texnologiyaları</span>
+    <span>Müəllim: Şirinova Məhbubə • Tələbə: Yusif Məmişov (685.23)</span>
+  </div>
+
+  <script>
+    const ACTS = {
+      1: {
+        bannerClass: "story-banner crisis",
+        banner: "<b>Pərdə 1 — Səhər Pik Saatı Böhranı (08:30):</b> Şəhərdəki 5,120 GPS və kamera sensorundan saniyədə 25,000 mesaj gəlir. Ənənəvi RDBMS verilənlər bazası maksimum 4,200 msg/s emal edə bilir, növbə daşır və tıxac xəbərdarlığı <b>15 dəqiqə (900,000 ms)</b> gecikir!",
+        dot: "pulse-dot danger",
+        throughput: "4,200 msg/s",
+        sensors: "25,000 msg/s gəlir (83% növbədə ilişib)",
+        latency: "900,000 ms",
+        latencySub: "15 dəqiqə gecikmə — SİSTEM ÇÖKÜB!",
+        latencyClass: "kpi-value danger",
+        loss: "20,800 msg/s",
+        lossSub: "DB Connection Pool tükənib",
+        lossClass: "kpi-value danger",
+        lag: "1,248,000",
+        lagSub: "Batch növbəsi kritik həddi keçdi",
+        lagClass: "kpi-value danger",
+        b2Down: false,
+        b0Meta: "Ənənəvi Monolit DB<br/>IOPS: 100% (Kilidlənib)<br/>CPU: 99%",
+        b1Meta: "Ehtiyat Replikası<br/>Gecikmə: 15 dəq<br/>Status: Timeout",
+        b2Meta: "Batch ETL Job<br/>Növbə: 1.24M sətir<br/>Status: Blocked",
+        p: [15, 14, 13],
+        pTxt: ["1,450 msg/s (Yüklənib)", "1,400 msg/s (Yüklənib)", "1,350 msg/s (Timeout)"],
+        chartVals: [12000, 9500, 6200, 4300, 4200, 4100, 4200, 3900, 4200, 4200],
+        chartColor: "#EF4444",
+        logs: [
+          ["err", "[08:30:01] ERROR DBPoolExhausted: 25,000 req/s exceeded max 4,200 req/s"],
+          ["err", "[08:30:04] CRITICAL: 20 Yanvar dairəsi tıxac xəbərdarlığı 15 dəq gecikir!"],
+          ["warn", "[08:30:07] WARN: Batch Queue overflow — 1,248,000 mesaj gözləmədədir"],
+          ["err", "[08:30:10] ALERT: Ənənəvi RDBMS yazma kilidi (Deadlock) aşkarlandı"]
+        ]
+      },
+      2: {
+        bannerClass: "story-banner",
+        banner: "<b>Pərdə 2 — Apache Kafka Memarlıq Həlli:</b> Məlumat axını 3 partisiyalı (<code>P0, P1, P2</code>) Kafka klasterinə və 3 paralel Consumer-ə bölünür. Gecikmə 15 dəqiqədən <b>12 millisaniyəyə</b> düşür!",
+        dot: "pulse-dot",
+        throughput: "25,400 msg/s",
+        sensors: "5,120 aktiv sensor • 100% emal olunur",
+        latency: "12 ms",
+        latencySub: "Əvvəlkindən 75,000x daha sürətli",
+        latencyClass: "kpi-value ok",
+        loss: "0 mesaj",
+        lossSub: "acks=all • Replication Factor = 3",
+        lossClass: "kpi-value ok",
+        lag: "0",
+        lagSub: "3 Consumer paralel oxuyur",
+        lagClass: "kpi-value ok",
+        b2Down: false,
+        b0Meta: "Lider: P0 | ISR: [0,1,2]<br/>Consumer-1 bağlıdır<br/>CPU: 38%",
+        b1Meta: "Lider: P1 | ISR: [1,2,0]<br/>Consumer-2 bağlıdır<br/>CPU: 36%",
+        b2Meta: "Lider: P2 | ISR: [2,0,1]<br/>Consumer-3 bağlıdır<br/>CPU: 39%",
+        p: [86, 84, 85],
+        pTxt: ["8,562 msg/s (12 ms)", "8,404 msg/s (12 ms)", "8,434 msg/s (12 ms)"],
+        chartVals: [24900, 25200, 25400, 25300, 25500, 25400, 25350, 25420, 25400, 25450],
+        chartColor: "#06B6D4",
+        logs: [
+          ["info", "[08:31:02] KAFKA: Topic 'baki-neqliyyat-gps' (3 partitions, RF=3) aktivdir"],
+          ["ok", "[08:31:04] P0 -> 8,562 msg/s | Consumer-1 lag=0 | latency=12ms"],
+          ["ok", "[08:31:06] P1 -> 8,404 msg/s | Consumer-2 lag=0 | latency=12ms"],
+          ["ok", "[08:31:08] P2 -> 8,434 msg/s | Consumer-3 lag=0 | latency=12ms"]
+        ]
+      },
+      3: {
+        bannerClass: "story-banner failover",
+        banner: "<b>Pərdə 3 — Kritik Sınaq (Broker-2 Çökməsi):</b> Pik anda <code>Broker-2</code> qəfil sıradan çıxır! <code>ISR</code> mexanizmi 1.8 saniyədə <code>P2</code> liderliyini <code>Broker-0</code>-a ötürür, <b>0 mesaj itir</b>!",
+        dot: "pulse-dot warn",
+        throughput: "25,400 msg/s",
+        sensors: "P2 yükü Broker-0 və Broker-1 arasında bölündü",
+        latency: "14 ms",
+        latencySub: "Rebalance müddəti: 1.8 san",
+        latencyClass: "kpi-value warn",
+        loss: "0 mesaj",
+        lossSub: "ISR [0,1] məlumatları qorudu",
+        lossClass: "kpi-value ok",
+        lag: "12 (bərpa oldu)",
+        lagSub: "Consumer Group avtomatik Rebalance",
+        lagClass: "kpi-value warn",
+        b2Down: true,
+        b0Meta: "Lider: P0, P2 (Yeni!)<br/>ISR: [0, 1] • Yük artdı<br/>CPU: 58%",
+        b1Meta: "Lider: P1 | Follower: P0,P2<br/>ISR: [1, 0] • Sağlam<br/>CPU: 54%",
+        b2Meta: "STATUS: OFFLINE!<br/>P2 liderliyi ötürüldü<br/>0 mesaj itkisi",
+        p: [86, 84, 85],
+        pTxt: ["8,562 msg/s (Broker-0)", "8,404 msg/s (Broker-1)", "8,434 msg/s (Yeni Lider: B0)"],
+        chartVals: [25400, 25300, 17200, 19800, 24100, 25400, 25380, 25410, 25400, 25420],
+        chartColor: "#F97316",
+        logs: [
+          ["err", "[08:34:11] ALERT: Broker-2 heartbeat timeout! Node OFFLINE"],
+          ["warn", "[08:34:11] CONTROLLER: P2 liderliyi Broker-2 -> Broker-0 keçirildi"],
+          ["warn", "[08:34:12] GROUP COORDINATOR: Consumer Rebalance başladı (1.8 san)"],
+          ["ok", "[08:34:13] RECOVERED: P0, P1, P2 tam aktiv | Dropped messages = 0"]
+        ]
+      },
+      4: {
+        bannerClass: "story-banner",
+        banner: "<b>Pərdə 4 — Yekun Xilas və Nəticə:</b> Sistem böhrandan tam çıxdı! 5,120+ sensor axını <b>99.99% əlçatanlıq</b>, <b>12 ms</b> gecikmə və <b>0% məlumat itkisi</b> ilə canlı idarə olunur.",
+        dot: "pulse-dot",
+        throughput: "25,400 msg/s",
+        sensors: "Ənənəvi DB-dən 6.05x yüksək ötürmə gücü",
+        latency: "12 ms",
+        latencySub: "900,000 ms -> 12 ms (75,000x yaxşılaşma)",
+        latencyClass: "kpi-value ok",
+        loss: "0.00%",
+        lossSub: "99.99% SLA təmin edildi",
+        lossClass: "kpi-value ok",
+        lag: "0",
+        lagSub: "Bütün Bakı qovşaqları real-time nəzarətdə",
+        lagClass: "kpi-value ok",
+        b2Down: false,
+        b0Meta: "Lider: P0 | ISR: [0,1,2]<br/>Bərpa tamamlandı<br/>CPU: 37%",
+        b1Meta: "Lider: P1 | ISR: [0,1,2]<br/>Tam sinxron<br/>CPU: 36%",
+        b2Meta: "Lider: P2 | ISR: [0,1,2]<br/>Klasterə qayıtdı<br/>CPU: 38%",
+        p: [86, 84, 85],
+        pTxt: ["8,562 msg/s (Optimal)", "8,404 msg/s (Optimal)", "8,434 msg/s (Optimal)"],
+        chartVals: [25300, 25450, 25400, 25510, 25390, 25420, 25480, 25400, 25460, 25410],
+        chartColor: "#10B981",
+        logs: [
+          ["ok", "[08:36:00] CLUSTER: Bütün 3 broker ONLINE • ISR tam sinxron [0,1,2]"],
+          ["ok", "[08:36:02] ANALYTICS: Heydər Əliyev pr. tıxac xəbərdarlığı 12 ms-də göndərildi"],
+          ["ok", "[08:36:04] KPI: Gecikmə 75,000x azaldı | Məlumat itkisi: 0 mesaj"],
+          ["info", "[08:36:06] STATUS: Bakı Nəqliyyat Mərkəzi Real-Time Monitor stabil işləyir"]
+        ]
+      }
+    };
+
+    function drawChart(vals, color) {
+      const c = document.getElementById("tpChart");
+      const ctx = c.getContext("2d");
+      const w = c.width, h = c.height;
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.strokeStyle = "#1E293B";
+      ctx.lineWidth = 1;
+      for (let y = 25; y < h; y += 35) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+
+      const maxV = 30000;
+      ctx.beginPath();
+      vals.forEach((v, i) => {
+        const x = 20 + (i / (vals.length - 1)) * (w - 40);
+        const y = h - 20 - (v / maxV) * (h - 40);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+
+      vals.forEach((v, i) => {
+        const x = 20 + (i / (vals.length - 1)) * (w - 40);
+        const y = h - 20 - (v / maxV) * (h - 40);
+        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = color; ctx.fill();
+      });
+    }
+
+    function setAct(actNum) {
+      const d = ACTS[actNum] || ACTS[2];
+      [1,2,3,4].forEach(i => document.getElementById("btn"+i).classList.toggle("active", i === actNum));
+
+      const banner = document.getElementById("storyBanner");
+      banner.className = d.bannerClass;
+      banner.innerHTML = d.banner;
+
+      document.getElementById("statusDot").className = d.dot;
+      document.getElementById("kpiThroughput").textContent = d.throughput;
+      document.getElementById("kpiSensors").textContent = d.sensors;
+
+      const lat = document.getElementById("kpiLatency");
+      lat.textContent = d.latency;
+      lat.className = d.latencyClass;
+      document.getElementById("kpiLatencySub").textContent = d.latencySub;
+
+      const loss = document.getElementById("kpiLoss");
+      loss.textContent = d.loss;
+      loss.className = d.lossClass;
+      document.getElementById("kpiLossSub").textContent = d.lossSub;
+
+      const lag = document.getElementById("kpiLag");
+      lag.textContent = d.lag;
+      lag.className = d.lagClass;
+      document.getElementById("kpiLagSub").textContent = d.lagSub;
+
+      document.getElementById("b0Meta").innerHTML = d.b0Meta;
+      document.getElementById("b1Meta").innerHTML = d.b1Meta;
+      document.getElementById("b2Meta").innerHTML = d.b2Meta;
+
+      const b2Card = document.getElementById("broker2");
+      const b2Tag = document.getElementById("b2Status");
+      b2Card.classList.toggle("down", d.b2Down);
+      b2Tag.classList.toggle("down", d.b2Down);
+      b2Tag.textContent = d.b2Down ? "OFFLINE" : "ONLINE";
+
+      ["p0", "p1", "p2"].forEach((p, idx) => {
+        document.getElementById(p+"Bar").style.width = d.p[idx] + "%";
+        document.getElementById(p+"Text").textContent = d.pTxt[idx];
+      });
+
+      drawChart(d.chartVals, d.chartColor);
+
+      const logBox = document.getElementById("logBox");
+      logBox.innerHTML = d.logs.map(([lvl, txt]) => `<div class="log-${lvl}">${txt}</div>`).join("");
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const initialAct = parseInt(params.get("act") || "2", 10);
+    setAct(initialAct);
+  </script>
+</body>
+</html>
